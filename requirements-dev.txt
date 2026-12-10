@@ -1,0 +1,4 @@
+-r requirements.txt
+pytest>=8
+httpx>=0.27
+aiosmtpd>=1.4           # real local SMTP server used by the tests

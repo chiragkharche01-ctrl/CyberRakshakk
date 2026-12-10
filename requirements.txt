@@ -1,0 +1,14 @@
+# Runtime (versions this release was tested with; newer compatible releases should work)
+fastapi>=0.115
+uvicorn>=0.30
+requests>=2.32
+urllib3>=1.26,<3          # DNS-pinned HTTP transport used by the website scanner
+dnspython>=2.6
+reportlab>=4.0
+pydantic>=2.7
+argon2-cffi>=23.1        # Argon2id password hashing
+email-validator>=2.1     # e-mail syntax validation / normalisation
+python-dotenv>=1.0       # loads .env
+cryptography>=42         # AES-256-GCM encrypted backups
+redis>=5.0               # optional: distributed rate limiting when REDIS_URL is set
+sentry-sdk>=2.0          # optional: error tracking when SENTRY_DSN is set (2.x and 3.x supported)

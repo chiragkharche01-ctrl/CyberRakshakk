@@ -1,0 +1,10 @@
+# /etc/systemd/system/cyberrakshak-backup.service
+[Unit]
+Description=CyberRakshak encrypted database backup
+[Service]
+Type=oneshot
+User=cyberrakshak
+WorkingDirectory=/opt/cyberrakshak
+EnvironmentFile=/etc/cyberrakshak.env
+ExecStart=/opt/cyberrakshak/venv/bin/python backup.py create
+ExecStartPost=/opt/cyberrakshak/venv/bin/python backup.py verify

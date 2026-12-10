@@ -1,0 +1,9 @@
+# /etc/systemd/system/cyberrakshak-backup.timer   ->  systemctl enable --now cyberrakshak-backup.timer
+[Unit]
+Description=Daily CyberRakshak backup
+[Timer]
+OnCalendar=*-*-* 02:30:00
+Persistent=true
+[Install]
+WantedBy=timers.target
+# cron alternative:  30 2 * * *  cd /opt/cyberrakshak && ./venv/bin/python backup.py create && ./venv/bin/python backup.py verify

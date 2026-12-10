@@ -1,0 +1,18 @@
+# /etc/systemd/system/cyberrakshak.service   (run behind nginx/Caddy with HTTPS)
+[Unit]
+Description=CyberRakshak
+After=network.target
+
+[Service]
+User=cyberrakshak
+WorkingDirectory=/opt/cyberrakshak
+EnvironmentFile=/etc/cyberrakshak.env         # chmod 600, owned by root: contains SECRET_KEY, SMTP_PASSWORD, BACKUP_ENCRYPTION_KEY
+ExecStart=/opt/cyberrakshak/venv/bin/uvicorn app:app --host 127.0.0.1 --port 8000 --workers 2 --proxy-headers
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/cyberrakshak
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
