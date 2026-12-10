@@ -7,7 +7,13 @@ let thm='light';try{thm=localStorage.getItem('cr_th')==='dark'?'dark':'light'}ca
 document.documentElement.dataset.theme=thm;
 const ROUTES=['','login','register','forgot','reset','verify','privacy','terms','demo','help','about','dashboard','scan','targets','reports','history','profile','settings','onboarding','notifications'];
 const PRIV=['dashboard','scan','targets','reports','history','profile','settings','notifications'];
-const routeName=()=>{const p=location.hash.slice(2).split('?')[0].split('/')[0];return location.pathname!=='/'?'404':ROUTES.includes(p)?p:'404'};
+const safeHash=hash=>'#r'+Array.from(new TextEncoder().encode(hash.slice(2)),b=>b.toString(16).padStart(2,'0')).join('');
+function currentHash(){const hash=location.hash;if(!hash.startsWith('#r'))return hash;const hex=hash.slice(2);if(!/^(?:[0-9a-f]{2})*$/i.test(hex))return '#/404';try{return '#/'+new TextDecoder('utf-8',{fatal:true}).decode(new Uint8Array(hex.match(/../g)?.map(b=>parseInt(b,16))||[]))}catch(e){return '#/404'}}
+function navigate(hash){location.hash=safeHash(hash)}
+function normalizeLinks(root){if(root.nodeType!==Node.ELEMENT_NODE)return;const links=root.matches('a[href^="#/"]')?[root]:[];links.push(...root.querySelectorAll('a[href^="#/"]'));for(const link of links)link.setAttribute('href',safeHash(link.getAttribute('href')))}
+if(location.hash.startsWith('#/'))history.replaceState(null,'',safeHash(location.hash));
+new MutationObserver(records=>{for(const record of records)for(const node of record.addedNodes)normalizeLinks(node)}).observe(document.body,{childList:true,subtree:true});
+const routeName=()=>{const p=currentHash().slice(2).split('?')[0].split('/')[0];return location.pathname!=='/'?'404':ROUTES.includes(p)?p:'404'};
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const dt=s=>s?new Date(s).toLocaleString([], {dateStyle:'medium',timeStyle:'short'}):'-';
@@ -41,8 +47,8 @@ async function api(p,o={}){
  if(o.blob&&r.ok)return r.blob();
  let j={};try{j=await r.json()}catch(e){}
  if(!j.success){const er=j.error||{};
-  if(r.status===401&&p!=='/me'&&!p.startsWith('/auth/login')){user=null;csrf=null;flash('Your session has expired. Please sign in again.');location.hash='#/login'}
-  if(r.status===403&&er.code==='EMAIL_NOT_VERIFIED'){if(user)user.email_verified=false;location.hash='#/verify'}
+  if(r.status===401&&p!=='/me'&&!p.startsWith('/auth/login')){user=null;csrf=null;flash('Your session has expired. Please sign in again.');navigate('#/login')}
+  if(r.status===403&&er.code==='EMAIL_NOT_VERIFIED'){if(user)user.email_verified=false;navigate('#/verify')}
   if(r.status>=500)report('api','/api'+p,r.status,er.code||'server error');
   let msg=er.message||(r.status>=500?'Something went wrong on our side. Please try again.':'The request failed. Please try again.');
   if(r.status>=500&&er.request_id)msg+=' (Reference: '+er.request_id+')';
@@ -105,7 +111,7 @@ function authShell(h,body,wide){title(h);app.innerHTML=`${pnav()}<main class="au
 /* ---------- login ---------- */
 function loginPage(){authShell('Welcome back',`<div id="e"></div><form id="f" novalidate>${fld('m','email','Email','<input id="m" name="email" type="email" inputmode="email" maxlength="254" autocomplete="email" required aria-describedby="m-e">')}${pwFld('p','password','Password','current-password')}<p><button class="btn w" data-loading="Signing in\u2026">Sign in</button></p></form><p class="sm"><a href="#/forgot">Forgot your password?</a></p><p class="mu sm">New here? <a href="#/register">Create an account</a></p>`);
  form('#f',async f=>{const em=f.email.value.trim(),pw=f.password.value;need({email:V_.email(em),password:pw?'':'Enter your password.'});
-  const d=await api('/auth/login',{method:'POST',body:{email:em,password:pw}});await loadMe();location.hash=!user?'#/login':!user.email_verified?'#/verify':'#/dashboard'})}
+  const d=await api('/auth/login',{method:'POST',body:{email:em,password:pw}});await loadMe();navigate(!user?'#/login':!user.email_verified?'#/verify':'#/dashboard')})}
 
 /* ---------- signup: email -> one-time code -> password (in-memory state only) ---------- */
 let reg={step:1,email:'',token:'',sentAt:0};
@@ -123,29 +129,29 @@ meter('#p',()=>reg.email);
  form('#f',async f=>{need({full_name:V_.name(f.full_name.value),password:V_.pw(f.password.value,reg.email),confirm_password:f.confirm_password.value!==f.password.value?'The two passwords do not match.':'',accept_terms:f.accept_terms.checked?'':'You must accept the Terms and Privacy Policy.'});
   try{await api('/auth/signup/complete',{method:'POST',body:{signup_token:reg.token,password:f.password.value,confirm_password:f.confirm_password.value,full_name:f.full_name.value,accept_terms:true}})}
   catch(e){if(['SIGNUP_INVALID','SIGNUP_EXPIRED'].includes(e.code)){reg={step:1,email:reg.email,token:'',sentAt:0};flash(e.message);regEmail();return}throw e}
-  reg={step:1,email:'',token:'',sentAt:0};await loadMe();location.hash='#/onboarding'})}
+  reg={step:1,email:'',token:'',sentAt:0};await loadMe();navigate('#/onboarding')})}
 
 /* ---------- password reset ---------- */
 function forgotPage(){authShell('Reset your password',`<p class="mu sm">Enter your account email. If an account exists we\u2019ll send a reset link.</p><div id="e"></div><form id="f" novalidate>${fld('m','email','Email','<input id="m" name="email" type="email" inputmode="email" maxlength="254" autocomplete="email" required aria-describedby="m-e">')}<p><button class="btn w" data-loading="Sending\u2026">Send reset link</button></p></form><p class="mu sm"><a href="#/login">Back to sign in</a></p>`);
  form('#f',async f=>{const em=f.email.value.trim();need({email:V_.email(em)});const d=await api('/auth/forgot-password',{method:'POST',body:{email:em}});
   $('#f').outerHTML=`<div class="ok-box" role="status">${esc(d.message)}</div><p class="mu sm">Didn\u2019t get it? Check spam, or <a href="#/forgot">try again</a> in a few minutes.</p>`})}
-function resetPage(){const q=new URLSearchParams(location.hash.split('?')[1]||''),tok=q.get('token')||'';if(tok)history.replaceState(null,'','#/reset');   /* keep the token out of the address bar / history */
+function resetPage(){const q=new URLSearchParams(currentHash().split('?')[1]||''),tok=q.get('token')||'';if(tok)history.replaceState(null,'',safeHash('#/reset'));   /* keep the token out of the address bar / history */
  if(tok)sessionStorage.setItem('cr_rt',tok);const t=sessionStorage.getItem('cr_rt')||'';
  if(!t){authShell('Reset your password','<div class="err" role="alert">This reset link is missing or incomplete. Request a new one.</div><a class="btn w" href="#/forgot">Request a new link</a>');return}
  authShell('Choose a new password',`<div id="e"></div><form id="f" novalidate>${pwFld('p','password','New password','new-password',strengthUI)}${pwFld('p2','confirm_password','Confirm new password','new-password')}<p><button class="btn w" data-loading="Saving\u2026">Set new password</button></p></form>`);meter('#p');
  form('#f',async f=>{need({password:V_.pw(f.password.value,''),confirm_password:f.confirm_password.value!==f.password.value?'The two passwords do not match.':''});
   try{await api('/auth/reset-password',{method:'POST',body:{token:t,password:f.password.value,confirm_password:f.confirm_password.value}})}catch(e){if(['RESET_INVALID','RESET_EXPIRED'].includes(e.code)){sessionStorage.removeItem('cr_rt');$('#f').outerHTML=`<div class="err" role="alert">${esc(e.message)}</div><a class="btn w" href="#/forgot">Request a new link</a>`;return}throw e}
-  sessionStorage.removeItem('cr_rt');user=null;csrf=null;flash('Password updated. All devices were signed out \u2013 please sign in with your new password.','ok');location.hash='#/login'})}
+  sessionStorage.removeItem('cr_rt');user=null;csrf=null;flash('Password updated. All devices were signed out \u2013 please sign in with your new password.','ok');navigate('#/login')})}
 
 /* ---------- email verification gate (accounts whose email is not yet verified) ---------- */
-function verifyPage(){if(!user){location.hash='#/login';return}if(user.email_verified){location.hash='#/dashboard';return}title('Verify your email');
+function verifyPage(){if(!user){navigate('#/login');return}if(user.email_verified){navigate('#/dashboard');return}title('Verify your email');
  app.innerHTML=`${pnav()}<main class="auth card"><h2>Verify your email</h2><p class="mu sm">Your account <b>${esc(user.email)}</b> needs a verified email before you can use CyberRakshak. We\u2019ll send a 6-digit code.</p><div id="e"></div><div id="sendbox"><button class="btn w" id="snd" data-loading="Sending\u2026">Send verification code</button></div><form id="f" novalidate hidden>${fld('c','code','Verification code','<input id="c" class="otp" name="code" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" required aria-describedby="c-e">')}<p><button class="btn w" data-loading="Verifying\u2026">Verify email</button></p></form><div class="row" style="margin-top:.8rem"><button class="btn g s" id="rs2" type="button" hidden>Resend code</button><button class="btn g s" id="lo2" type="button">Sign out</button></div></main>`;
  const show=()=>{$('#sendbox').hidden=true;$('#f').hidden=false;$('#rs2').hidden=false;$('#c').focus()};
  $('#c').addEventListener('input',e=>{e.target.value=e.target.value.replace(/\D/g,'').slice(0,6)});
  on('#snd','click',async e=>{try{await busy(e.currentTarget,()=>api('/auth/verify-email/send',{method:'POST'}));show();cooldown($('#rs2'),cfg.otp_cooldown_seconds||60,'Resend code');banner('Code sent. Check your inbox.','ok')}catch(er){banner(er.message);if(er.code==='RESEND_COOLDOWN'){show();cooldown($('#rs2'),er.retryAfter,'Resend code')}}});
  on('#rs2','click',async e=>{const b=e.currentTarget;try{await busy(b,()=>api('/auth/verify-email/send',{method:'POST'}));toast('A new code is on its way.','ok');cooldown(b,cfg.otp_cooldown_seconds||60,'Resend code')}catch(er){banner(er.message);if(er.retryAfter)cooldown(b,er.retryAfter,'Resend code')}});
  on('#lo2','click',logout);
- form('#f',async f=>{need({code:V_.code(f.code.value)});await api('/auth/verify-email/confirm',{method:'POST',body:{code:f.code.value}});await loadMe();location.hash=user&&!user.onboarding_done?'#/onboarding':'#/dashboard'})}
+ form('#f',async f=>{need({code:V_.code(f.code.value)});await api('/auth/verify-email/confirm',{method:'POST',body:{code:f.code.value}});await loadMe();navigate(user&&!user.onboarding_done?'#/onboarding':'#/dashboard')})}
 
 /* ---------- legal ---------- */
 const contact=()=>cfg.contact_email?`<a href="mailto:${esc(cfg.contact_email)}">${esc(cfg.contact_email)}</a>`:'<b>the administrator of this CyberRakshak deployment</b> (the operator has not yet published a contact address; ask them to set <code>PRIVACY_CONTACT_EMAIL</code>)';
@@ -173,7 +179,7 @@ function termsPage(){title('Terms & Conditions');app.innerHTML=`${pnav()}<main c
 
 /* ---------- 404 ---------- */
 function notFound(){title('Page not found');app.innerHTML=`${pnav()}<main class="wrap nf"><div class="big" aria-hidden="true">404</div><h1>Page not found</h1><p class="mu">The page you\u2019re looking for doesn\u2019t exist or may have moved.</p><div class="row" style="justify-content:center"><a class="btn" href="${user?'#/dashboard':'#/'}" id="nfgo">${user?'Return to dashboard':'Return home'}</a>${user?'':'<a class="btn g" href="#/login">Sign in</a>'}</div></main>${foot}`;
- if(location.pathname!=='/')on('#nfgo','click',e=>{e.preventDefault();history.replaceState(null,'','/');location.hash=user?'#/dashboard':'#/';route()})}
+ if(location.pathname!=='/')on('#nfgo','click',e=>{e.preventDefault();history.replaceState(null,'','/');navigate(user?'#/dashboard':'#/');route()})}
 
 /* ---------- onboarding ---------- */
 const OB=[
@@ -183,17 +189,17 @@ const OB=[
  ()=>({t:'Reading the risk indicators',b:'<div class="lg"><span class="sw" style="background:var(--grn)"></span><div><b>Green \u2013 Safe</b> (score 85\u2013100)<br><span class="mu sm">No significant problems found by the checks performed.</span></div></div><div class="lg"><span class="sw" style="background:var(--amb)"></span><div><b>Yellow \u2013 Needs attention</b> (65\u201384)<br><span class="mu sm">Some weaknesses worth fixing soon.</span></div></div><div class="lg"><span class="sw" style="background:var(--red)"></span><div><b>Red \u2013 Critical</b> (below 65)<br><span class="mu sm">Serious issues. Orange (45\u201364) means high risk; red (under 45) means critical. Fix these first.</span></div></div>'}),
  ()=>({t:'Understanding findings and fixes',b:'<p>Every finding shows its <b>status</b> (Pass, Warning, Fail) and <b>severity</b>. Open one to see the evidence we observed, why it matters, and a <b>recommended fix</b> with a reference link. Work from Critical and High downwards, then re-scan to watch your score improve.</p><p class="mu">Download a PDF report from the result page or <b>Reports</b>.</p>'}),
  ()=>({t:'You\u2019re ready',b:'<p>Head to your dashboard, or run your first assessment right now. You can reopen this guide any time from the sidebar (<b>Guide</b>) or Settings.</p>'})];
-function onboarding(){if(!user){location.hash='#/login';return}const first=!user.onboarding_done;let i=0;title('Welcome');
+function onboarding(){if(!user){navigate('#/login');return}const first=!user.onboarding_done;let i=0;title('Welcome');
  const draw=()=>{const s=OB[i](user),last=i===OB.length-1;app.innerHTML=`<main class="onb wrap"><a class="logo" href="#/dashboard">Cyber<b>Rakshak</b></a><div class="card" style="margin-top:1.2rem"><div class="dots" aria-label="Step ${i+1} of ${OB.length}">${OB.map((_,k)=>`<i class="${k<=i?'on':''}"></i>`).join('')}</div><p class="mu sm" style="margin:0">Step ${i+1} of ${OB.length}</p><h2 style="margin-top:.3rem">${s.t}</h2>${s.b}<div class="row" style="justify-content:space-between;margin-top:1.4rem"><span class="row">${i?'<button class="btn g" id="bk">Back</button>':''}<button class="btn g" id="sk2" ${last?'hidden':''}>Skip guide</button></span><span class="row">${last?'<a class="btn g" href="#/scan" id="gs">Scan a domain</a><button class="btn" id="fin" data-loading="Finishing\u2026">Go to dashboard</button>':'<button class="btn" id="nx">Next</button>'}</span></div></div></main>`;
   on('#bk','click',()=>{i--;draw()});on('#nx','click',()=>{i++;draw()});
-  const done=async(skipped,to)=>{try{if(first||skipped!==undefined)await api('/me/onboarding',{method:'POST',body:{done:true}});if(skipped)track('onboarding_skipped');user.onboarding_done=true}catch(e){toast(e.message,'err')}location.hash=to||'#/dashboard'};
+  const done=async(skipped,to)=>{try{if(first||skipped!==undefined)await api('/me/onboarding',{method:'POST',body:{done:true}});if(skipped)track('onboarding_skipped');user.onboarding_done=true}catch(e){toast(e.message,'err')}navigate(to||'#/dashboard')};
   on('#sk2','click',e=>busy(e.currentTarget,()=>done(true)));on('#fin','click',e=>busy(e.currentTarget,()=>done(false)));on('#gs','click',e=>{e.preventDefault();done(false,'#/scan')});$('#nx,#fin')?.focus()};draw()}
 
 /* ---------- landing (original) ---------- */
 function landing(){app.innerHTML=`${pnav()}<main class="wrap"><div class="entry-stage"><button class="cyber-emblem" id="activate" aria-label="Activate CyberRakshak and continue"><span class="emblem-orbit orbit-a"></span><span class="emblem-orbit orbit-b"></span><svg viewBox="0 0 100 100" role="img" aria-label="CyberRakshak shield"><path d="M50 10 79 21v24c0 21-12 35-29 45C33 80 21 66 21 45V21z"/><path d="m37 49 9 9 19-21"/></svg><i class="scanline"></i></button><p class="eyebrow">INTELLIGENCE · PROTECTION · TRUST</p><h1 class="entry-title">Cyber<span>Rakshak</span></h1><p class="mu">Evidence-based security assessments for websites and public IP assets.</p><div class="row entry-actions"><button class="btn" id="activate-cta">Start Security Assessment</button><a class="btn g" href="#/demo">Explore sample report</a></div><p class="entry-note">Authorized, bounded checks · No exploitation · Real observations only</p></div>
 <section class="l glass-panel"><h2>Assess what is actually exposed</h2><div class="grid g2"><div class="step"><i>01</i><div><b>Website assessment</b><br><span class="mu">TLS, HTTP headers, cookies, DNS and security disclosure files.</span></div></div><div class="step"><i>02</i><div><b>Single IP assessment</b><br><span class="mu">Reverse DNS and bounded TCP availability checks on an approved port list.</span></div></div><div class="step"><i>03</i><div><b>Evidence before severity</b><br><span class="mu">Every result links to an observed response or a clearly marked inconclusive check.</span></div></div><div class="step"><i>04</i><div><b>Reports from stored results</b><br><span class="mu">Download assessment reports generated from saved evidence.</span></div></div></div></section>
 <section class="l"><h2>Designed for trustworthy assessments</h2><p class="mu" style="max-width:760px">CyberRakshak is a low-impact assessment tool, not a penetration-testing suite. It blocks private and special-use IP ranges on the public scanner, limits IP checks to one host and a fixed approved TCP service list, and does not exploit, authenticate, brute-force or alter remote systems. Only scan assets you own or are authorized to assess.</p><div class="row"><a class="btn" href="${user?'#/scan':'#/login'}">${user?'Open assessment workspace':'Sign in to begin'}</a><a class="btn g" href="#/register">Create account</a></div></section></main>${foot}`;
- const activate=()=>{const b=$('#activate');if(!b||b.classList.contains('active'))return;b.classList.add('active');document.body.classList.add('launching');setTimeout(()=>{document.body.classList.remove('launching');location.hash=user?'#/login':'#/login'},1250)};on('#activate','click',activate);on('#activate-cta','click',activate)}
+ const activate=()=>{const b=$('#activate');if(!b||b.classList.contains('active'))return;b.classList.add('active');document.body.classList.add('launching');setTimeout(()=>{document.body.classList.remove('launching');navigate('#/login')},1250)};on('#activate','click',activate);on('#activate-cta','click',activate)}
 /* ---------- result view, shared by real + demo (original) ---------- */
 function findCard(c){return`<details class="find"><summary><span class="b ${c.status}">${c.status}</span><span class="b ${c.severity}">${c.severity}</span><b>${esc(c.name)}</b><span class="mu sm">${esc(c.summary)}</span></summary><div class="bd"><p><b>Why it matters:</b> ${esc(c.description||'-')}</p><p><b>Evidence:</b></p><code>${esc(c.evidence||'-')}</code>${c.recommendation?`<p><b>How to fix:</b> ${esc(c.recommendation)}</p>`:''}${c.reference_url?`<p class="sm"><b>Reference:</b> <a href="${esc(c.reference_url)}" target="_blank" rel="noopener noreferrer">${esc(c.reference_url)}</a></p>`:''}<p class="mu sm">${esc(c.category)} - ${c.duration_ms} ms</p></div></details>`}
 function result(s,demo){const cs=s.checks;const delta=s.previous_score!=null&&s.overall_score!=null?s.overall_score-s.previous_score:null;const crit=cs.filter(c=>c.status==='FAIL'&&c.severity==='CRITICAL').length;
@@ -217,7 +223,7 @@ async function dlReport(id){let b;try{b=await api(`/reports/${id}/download`,{blo
 const nav=[['dashboard','Dashboard'],['scan','New Assessment'],['targets','My Targets'],['reports','Reports'],['history','Scan History'],['notifications','Notifications'],['profile','Profile'],['settings','Settings'],['onboarding','Guide']];
 const nbadge=()=>unread?`<span class="nb" aria-label="${unread} unread">${unread>99?'99+':unread}</span>`:'';
 async function loadMe(){try{const d=await api('/me');csrf=d.csrf;user=d}catch(e){user=null;csrf=null}}
-async function logout(){try{await api('/auth/logout',{method:'POST'})}catch(e){}user=null;csrf=null;unread=0;flash('You have been signed out.','ok');location.hash='#/login'}
+async function logout(){try{await api('/auth/logout',{method:'POST'})}catch(e){}user=null;csrf=null;unread=0;flash('You have been signed out.','ok');navigate('#/login')}
 const iconPaths={
  dashboard:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
  scan:'<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
@@ -251,7 +257,7 @@ new MutationObserver(mkResponsive).observe(app,{childList:true,subtree:true});
 const targetKind=raw=>{let v=(raw||'').trim().replace(/^\[|\]$/g,'');if(!v)return 'Empty';if(/^https?:\/\//i.test(v))return 'Website URL';if(/^\d{1,3}(?:\.\d{1,3}){3}$/.test(v)||(/^[0-9a-f:]+$/i.test(v)&&v.includes(':')))return 'IP address';return 'Domain name'};
 function scanForm(){shell('scan');V(`<h1>New security assessment</h1><p class="mu">Choose a website or one globally routable IP address. Every scan requires authorization.</p><div class="card scan-card"><div id="e"></div><div class="demo" style="font-weight:400">Only scan systems you own or are explicitly authorized to assess. The public scanner blocks private, loopback, link-local and special-use addresses.</div><form id="f" novalidate>${fld('d','domain','Target domain or IP','<input id="d" name="domain" placeholder="example.com or 203.0.113.10" maxlength="300" autocomplete="off" autocapitalize="none" spellcheck="false" required aria-describedby="d-e">','Detected target: <b id="detected">Empty</b>')}<div class="fld"><label for="t">Assessment mode</label><select id="t" name="target_type"><option value="AUTO">Auto Detect</option><option value="WEBSITE">Website Scan</option><option value="IP">IP Address Scan</option></select><p class="hint" id="mode-hint">The server also validates the target and selected mode.</p></div><div class="fld"><label class="chk"><input type="checkbox" id="a" name="authorized"><span>I confirm that I own this asset or have permission to assess it, and I have authority for the selected scope.</span></label><div class="fe"></div></div><p><button class="btn" id="go" data-loading="Starting assessment…">Start Assessment</button></p></form></div>`);
  const update=()=>{const k=targetKind($('#d').value);$('#detected').textContent=k;const mode=$('#t').value;$('#mode-hint').textContent=mode==='AUTO'?`Auto Detect selected · ${k}`:mode==='IP'?'IP mode selected · one public IPv4 or IPv6 host only.':'Website mode selected · enter a domain name or HTTP(S) URL.'};on('#d','input',update);on('#t','change',update);
- form('#f',async f=>{const raw=f.domain.value.trim(),mode=f.target_type.value;need({target:raw?'':'Enter a website domain or IP address.',authorized:f.authorized.checked?'':'Please confirm that you are authorized to assess this target.'});const r=await api('/scans',{method:'POST',body:{target:raw,target_type:mode,authorized:true}});location.hash='#/scan/'+r.id})}
+ form('#f',async f=>{const raw=f.domain.value.trim(),mode=f.target_type.value;need({target:raw?'':'Enter a website domain or IP address.',authorized:f.authorized.checked?'':'Please confirm that you are authorized to assess this target.'});const r=await api('/scans',{method:'POST',body:{target:raw,target_type:mode,authorized:true}});navigate('#/scan/'+r.id)})}
 
 /* ---------- notifications ---------- */
 async function notifications(){shell('notifications');try{const d=await api('/notifications');
@@ -269,22 +275,22 @@ function account(k){shell(k);const set=k==='settings';
 function deleteAccount(){modal(`<h3>Delete your account?</h3><p class="mu">This permanently deletes all your data, including every scan and report. It cannot be undone.</p><div id="e"></div><form id="df" novalidate>${pwFld('dp','password','Confirm your password','current-password')}${fld('dc','confirm','Type DELETE to confirm',`<input id="dc" name="confirm" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="dc-e">`)}<div class="row"><button class="btn d" id="dgo" disabled data-loading="Deleting\u2026">Permanently delete account</button><button class="btn g" type="button" id="dcn">Cancel</button></div></form>`,(m,close)=>{
  const f=m.querySelector('#df'),go=m.querySelector('#dgo');m.querySelector('#dcn').onclick=close;f.confirm.addEventListener('input',()=>{go.disabled=f.confirm.value!=='DELETE'});
  f.addEventListener('submit',async ev=>{ev.preventDefault();if(f.dataset.sub)return;f.dataset.sub='1';const e=m.querySelector('#e');e.innerHTML='';fieldErrors(f,{});
-  try{await busy(go,()=>api('/me/delete',{method:'POST',body:{password:f.password.value,confirm:f.confirm.value}}));close();user=null;csrf=null;unread=0;history.replaceState(null,'','#/');title('Account deleted');
+  try{await busy(go,()=>api('/me/delete',{method:'POST',body:{password:f.password.value,confirm:f.confirm.value}}));close();user=null;csrf=null;unread=0;history.replaceState(null,'',safeHash('#/'));title('Account deleted');
    app.innerHTML=`${pnav()}<main class="auth card" style="text-align:center"><h2>Your account has been deleted</h2><div class="ok-box" role="status">Your profile, scans, reports and notifications were permanently deleted and all sessions were revoked.</div><p class="mu sm">Encrypted backups expire within 30 days. You\u2019re welcome back any time.</p><a class="btn w" href="#/">Return home</a></main>${foot}`}
   catch(er){delete f.dataset.sub;if(er instanceof ApiError&&er.fields&&Object.keys(er.fields).length)fieldErrors(f,er.fields);else e.innerHTML=`<div class="err" role="alert">${esc(er.message)}</div>`;if(er.retryAfter&&er.code==='RATE_LIMITED')cooldown(go,er.retryAfter)}})})}
 
 /* ---------- router ---------- */
-async function route(){clearInterval(poll);const raw=location.hash.slice(2),[path]=raw.split('?'),[p,...r]=path.split('/'),arg=r.join('/');
+async function route(){clearInterval(poll);const raw=currentHash().slice(2),[path]=raw.split('?'),[p,...r]=path.split('/'),arg=r.join('/');
  track('page_view');
  if(location.pathname!=='/'||!ROUTES.includes(p)){notFound();return}
- if(PRIV.includes(p)||p==='onboarding'){if(!user){flash('Please sign in to continue.');location.hash='#/login';return}
-  if(!user.email_verified){location.hash='#/verify';return}
-  if(p==='dashboard'&&!user.onboarding_done&&!onbPrompted){onbPrompted=true;location.hash='#/onboarding';return}}
- if(['login','register','forgot'].includes(p)&&user){location.hash=user.email_verified?'#/dashboard':'#/verify';return}
+ if(PRIV.includes(p)||p==='onboarding'){if(!user){flash('Please sign in to continue.');navigate('#/login');return}
+  if(!user.email_verified){navigate('#/verify');return}
+  if(p==='dashboard'&&!user.onboarding_done&&!onbPrompted){onbPrompted=true;navigate('#/onboarding');return}}
+ if(['login','register','forgot'].includes(p)&&user){navigate(user.email_verified?'#/dashboard':'#/verify');return}
  if(p==='dashboard')dashboard();else if(p==='scan')arg?scanView(arg):scanForm();else if(p==='targets')targets();else if(p==='reports')reports();else if(p==='history')historyPage(decodeURIComponent(arg));else if(p==='profile'||p==='settings')account(p);else if(p==='notifications')notifications();else if(p==='onboarding')onboarding();
  else if(p==='login'){title('Sign in');loginPage()}else if(p==='register'){title('Create account');registerPage()}else if(p==='forgot')forgotPage();else if(p==='reset')resetPage();else if(p==='verify')verifyPage();
  else if(p==='privacy')privacyPage();else if(p==='terms')termsPage();else if(p==='demo')demo();else if(p==='about'||p==='help')help();else{title('Website security assessment');landing()}
- if(p==='scan'&&!arg){const d=new URLSearchParams(location.hash.split('?')[1]||'').get('d');if(d)setTimeout(()=>{const i=$('#d');if(i)i.value=d},0)}
+ if(p==='scan'&&!arg){const d=new URLSearchParams(currentHash().split('?')[1]||'').get('d');if(d)setTimeout(()=>{const i=$('#d');if(i)i.value=d},0)}
  window.scrollTo(0,0)}
 
 /* ---------- dashboard, scans, targets, history, reports (original, patched for empty states) ---------- */
@@ -306,7 +312,7 @@ async function historyPage(dom){shell('history');try{const l=await api('/scans'+
 async function reports(){shell('reports');try{const l=await api('/reports');V(`<h1>Reports</h1>${l.length?`<div class="card tw"><table><thead><tr><th>Domain</th><th>Score</th><th>Risk</th><th>Date</th><th>Status</th><th></th></tr></thead><tbody>${l.map(r=>`<tr><td>${esc(r.domain)}</td><td>${r.overall_score}</td><td><span class="b ${r.risk_level}">${r.risk_level}</span></td><td>${dt(r.generated_at)}</td><td><span class="b COMPLETED">READY</span></td><td class="row"><a class="btn g s" href="#/scan/${r.scan_id}">View</a><button class="btn s" data-r="${r.id}">Download</button><button class="btn d s" data-x="${r.id}">Delete</button></td></tr>`).join('')}</tbody></table></div>`:empty('\ud83d\udcc4','No reports yet','A PDF report is created automatically when an assessment completes.','<a class="btn" href="#/scan">Start an assessment</a>')}`);
  document.querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>dlReport(+b.dataset.r).catch(e=>toast(e.message,'err')));document.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>confirmBox('Delete this report?',()=>api('/reports/'+b.dataset.x,{method:'DELETE'})))}catch(e){fail(e)}}
 async function demo(){app.innerHTML=`${pnav()}<main class="wrap" style="padding-top:1rem"><div id="view">${sk}</div></main>`;try{result(await api('/demo'),true)}catch(e){fail(e)}}
-async function help(){app.innerHTML=`${pnav()}<main class="wrap"><h1>${location.hash==='#/help'?'Help':'About CyberRakshak'}</h1><p class="mu" style="max-width:700px">CyberRakshak checks the public security configuration of a website you are authorized to assess: HTTPS, TLS certificate, security headers, cookies, DNS and email records, server disclosure, robots.txt and security.txt. Findings are scored 0-100 and explained with fixes. Use New Assessment, wait for the live progress to finish, then download the PDF report from the result page or Reports.</p></main>${foot}`}
+async function help(){app.innerHTML=`${pnav()}<main class="wrap"><h1>${currentHash()==='#/help'?'Help':'About CyberRakshak'}</h1><p class="mu" style="max-width:700px">CyberRakshak checks the public security configuration of a website you are authorized to assess: HTTPS, TLS certificate, security headers, cookies, DNS and email records, server disclosure, robots.txt and security.txt. Findings are scored 0-100 and explained with fixes. Use New Assessment, wait for the live progress to finish, then download the PDF report from the result page or Reports.</p></main>${foot}`}
 /* ---------- boot ---------- */
-addEventListener('hashchange',route);
+addEventListener('hashchange',()=>{if(location.hash.startsWith('#/'))history.replaceState(null,'',safeHash(location.hash));route()});
 (async()=>{try{cfg=Object.assign(cfg,await api('/config'))}catch(e){}await loadMe();route()})();
